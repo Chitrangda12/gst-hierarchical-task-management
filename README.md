@@ -1,125 +1,154 @@
-# GST-Enabled Hierarchical Task Management System (MERN)
+# GST-Enabled Hierarchical Task Management System
 
-Multi-tenant task manager. A company owner registers a workspace from their **GSTIN** (live taxpayer lookup after a human
-solves the CAPTCHA), adds employees with reporting lines, and managers assign work down the hierarchy.
+A MERN stack task management platform designed for organisations to manage employees, reporting hierarchies, task assignments, deadlines, and team progress through a central workspace.
 
-> **Read first – GST status:** the live lookup needs a permitted data provider that this project cannot supply by itself.
-> The full flow, adapter and error handling are built and tested against a local stand-in, but it has **not** been run
-> against a real GST service. Without a configured provider, company registration shows a clear "not available" message
-> instead of faking success. See [`docs/GST_INTEGRATION.md`](docs/GST_INTEGRATION.md).
+## Project Overview
 
-## Stack
-MongoDB · Express 4 · React 19 (Vite) · Node 18+ (22 tested). Libraries: Mongoose, zod (validation), bcryptjs, jsonwebtoken, helmet, express-rate-limit, nodemailer, react-router.
+The application follows a hierarchical organisational structure where administrators manage the workspace, managers and team leads supervise their reporting teams, and employees work on assigned tasks.
+
+The system aims to provide secure, role-based task management with company-level data isolation and progress tracking.
 
 ## Features
-* Company registration: GSTIN format + check-digit validation → CAPTCHA → provider lookup → read-only review → confirm/cancel → workspace + admin created. Source and timestamp stored.
-* Auth: sign-up (via company flow or invitation), sign-in/out, bcrypt hashing, httpOnly-cookie JWT, forgot/reset password, protected routes.
-* Employees: admin invites, edits, assigns role / manager / department, deactivates and reactivates.
-* Hierarchy: Admin > Manager > Team lead > Employee, enforced on the server.
-* Tasks: create, edit, reassign, priority, due date, status workflow, comments with evidence link, activity timeline, search / filter / sort / pagination.
-* Dashboards: assigned, created, overdue, in progress, completed; team progress and workload for managers and admin.
-* In-app notifications. Responsive UI, accessible modals, loading / empty / error states.
 
-## Architecture
-```
-gst-task-manager/
-├─ backend/
-│  ├─ src/
-│  │  ├─ server.js, app.js          start-up; Express middleware stack (helmet, CORS, CSRF guard)
-│  │  ├─ config/                    env parsing, Mongo connection
-│  │  ├─ models/                    Company, User, Task, TaskActivity, Comment, Notification, GstLookup
-│  │  ├─ routes/index.js            every endpoint + its middleware chain (auth → role → validate)
-│  │  ├─ controllers/               request handling (auth, gst, employee, task, dashboard, misc)
-│  │  ├─ services/
-│  │  │  ├─ permissions.js          ALL hierarchy / visibility rules (read this for the viva)
-│  │  │  ├─ gst/provider.js         the only file that talks to the GST data provider
-│  │  │  └─ mailer.js, notify.js
-│  │  ├─ middleware/                authenticate, requireRole, csrfGuard, validate, error handler
-│  │  ├─ validators/schemas.js      zod schemas for every request
-│  │  └─ seed/seed.js               demo accounts
-│  └─ tests/                        node:test + supertest
-├─ frontend/src/                    api.js, auth.jsx, App.jsx (routes), pages/, components/, styles.css
-└─ docs/GST_INTEGRATION.md, TEST_REPORT.md
-```
-Request path: `route → authenticate (loads user from DB) → requireRole → validate (zod) → controller → permissions service → Mongoose (always filtered by req.user.companyId)`.
+- User authentication and protected routes
+- Role-based access for Admin, Manager, Team Lead, and Employee
+- Company workspace management
+- Employee management and reporting hierarchy
+- Task creation, assignment, and reassignment
+- Task priority and due-date management
+- Task status updates and completion tracking
+- Task activity history and comments
+- Dashboard with task and team progress summaries
+- Company-scoped data access and backend permission checks
+- GSTIN format validation and GST onboarding flow
+- Responsive React interface
 
-### Data model
-| Collection | Key fields |
+## Technology Stack
+
+**Frontend**
+- React.js
+- Vite
+- JavaScript
+- CSS
+
+**Backend**
+- Node.js
+- Express.js
+- REST APIs
+
+**Database**
+- MongoDB
+- Mongoose
+
+**Tools**
+- Git and GitHub
+- npm
+
+## Application Architecture
+
+The application is organised into two main components:
+
+- `frontend/` – React user interface, pages, components, authentication state, and API integration.
+- `backend/` – Express server, routes, controllers, middleware, database models, validation, services, and seed scripts.
+
+The frontend communicates with the backend through REST APIs. The backend handles authentication, validation, business logic, database operations, and access control.
+
+## User Roles
+
+| Role | Responsibilities |
 |---|---|
-| Company | gstin (unique), legalName, tradeName, address, gstStatus, registrationDate, constitution, `gstVerification{verified, source, lookedUpAt, lookupId}` |
-| User | companyId, name, email (unique), passwordHash, role, managerId, department, active, status (invited/active) |
-| Task | companyId, title, description, creatorId, assigneeId, status, priority, dueDate, submittedAt, completedAt |
-| TaskActivity | companyId, taskId, actorId, action, field, previousValue, newValue |
-| Comment | companyId, taskId, authorId, content, evidenceUrl |
-| Notification | companyId, recipientId, type, message, taskId, read |
-| GstLookup | ref, gstin, status, data, source, fetchedAt, expiresAt (CAPTCHA text never stored) |
+| Admin | Manage company workspace, employees, hierarchy, and company tasks |
+| Manager | Create and assign tasks within authorised team scope |
+| Team Lead | Assign and monitor work for direct reports |
+| Employee | View assigned tasks, update status, and submit work |
 
-### Access-control rules
-| Rule | Where |
-|---|---|
-| Tenant isolation: every query includes `companyId` from the session, never from the request. Foreign ids return **404**. | controllers + `visibleTaskFilter` |
-| Admin: all people and tasks in own company. | `permissions.js` |
-| Manager: assign to self or anyone downstream (direct + indirect). | `canAssignTo` |
-| Team lead: same rule; since employees have no reports, this equals direct reports. | `canAssignTo` |
-| Employee: cannot create/assign/edit; can change status of own tasks (not reopen completed) and comment. | `taskController` |
-| A manager must outrank the report (no cycles possible); roles cannot be changed if it would put reports above their manager. | `employeeController.checkManager` |
-| Task visible if created by me, or assigned to me / someone in my tree. | `visibleTaskFilter` |
-| Edit/reassign a task: admin, its creator, or a supervisor of the assignee. | `canManageTask` |
-| Admin role cannot be granted or removed; admin cannot be deactivated. | `employeeController` |
-| Deactivated users lose access immediately (user re-loaded on every request). | `middleware/auth.js` |
+## Local Setup
 
-Security: bcrypt (cost 12), httpOnly + SameSite cookie, CSRF header (`X-Requested-By`) on all writes, helmet, CORS allow-list, rate limits, zod validation (typed strings block Mongo operator injection), regex-escaped search, password reset/invite tokens stored only as SHA-256 hashes, generic responses for forgot-password.
+### Prerequisites
 
-## Local setup
-Prerequisites: Node 18+, MongoDB running locally (or an Atlas URI).
+- Node.js and npm
+- MongoDB database or MongoDB Atlas account
+- Git
+
+### 1. Clone the repository
+
 ```bash
-# 1. backend
+git clone https://github.com/Chitrangda12/gst-hierarchical-task-management.git
+cd gst-hierarchical-task-management
+```
+
+### 2. Configure the backend
+
+```bash
 cd backend
 npm install
-cp .env.example .env        # set JWT_SECRET (see comment inside) and MONGODB_URI
-npm run seed                # optional demo data (see accounts below)
-npm run dev                 # API on http://localhost:5000
+```
 
-# 2. frontend (new terminal)
+Create a `.env` file in the backend directory using the required environment variables listed in the backend configuration or `.env.example`.
+
+Configure your MongoDB connection and authentication settings locally. Never commit actual credentials or secrets.
+
+Start the backend:
+
+```bash
+npm run dev
+```
+
+### 3. Configure the frontend
+
+Open a new terminal:
+
+```bash
 cd frontend
 npm install
-npm run dev                 # http://localhost:5173  (proxies /api to :5000)
 ```
-Database setup: nothing to create – Mongoose creates collections and indexes on first run. Use `mongodb://127.0.0.1:27017/gst_task_manager` locally, or a MongoDB Atlas connection string.
 
-To enable the GST lookup add your provider's values to `backend/.env` (`GST_PROVIDER_BASE_URL`, `GST_PROVIDER_API_KEY`, …) – see the GST doc. Email (`SMTP_*`) is optional locally: invite and reset links are printed in the API console (development only) and invite links are also shown to the admin in the UI.
+Configure the frontend API URL using the environment variable expected by the application.
 
-### Demo accounts (seed data, password `Demo@12345`)
+Start the frontend:
+
+```bash
+npm run dev
+```
+
+Open the local URL displayed by Vite in your browser.
+
+## Demo Accounts
+
+Demo accounts are created using the backend seed script for local testing.
+
 | Role | Email |
 |---|---|
 | Admin | admin@demo.test |
 | Manager | manager@demo.test |
-| Team lead | lead@demo.test |
-| Employee | employee@demo.test, employee2@demo.test |
+| Team Lead | lead@demo.test |
+| Employee | employee@demo.test |
+| Employee | employee2@demo.test |
 
-The demo company is clearly marked **not GST-verified**. Real workspaces can only be created through the GST flow.
+**Demo password:** `Demo@12345`
 
-## Tests
-```bash
-cd backend && npm test      # needs MongoDB; uses database gst_task_manager_test (dropped by the tests!)
-```
-Results and gaps: [`TEST_REPORT.md`](TEST_REPORT.md).
+Use these accounts only in the local demo environment. Do not reuse demo credentials in production.
 
-## Build and deploy
-Suggested: MongoDB Atlas + backend on Render/Railway + frontend on Vercel/Netlify.
+## GST Integration Status
 
-1. **Atlas**: create a free cluster, a database user, allow the backend's IP (or 0.0.0.0/0 for a demo); copy the connection string.
-2. **Backend** (Render "Web Service", root `backend`, build `npm install`, start `npm start`). Environment variables:
-   `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (long random), `CLIENT_ORIGINS=https://your-frontend`, `CLIENT_URL=https://your-frontend`,
-   `GST_PROVIDER_*`, and `SMTP_*` (needed in production for reset/invite emails). Health check: `/api/health`.
-3. **Frontend** (root `frontend`, build `npm run build`, output `dist`).
-   * Recommended: let the host **proxy `/api` to the backend** so the cookie is first-party (`frontend/vercel.json` does this – replace `YOUR-BACKEND-HOST`; Netlify equivalent: a `/api/*` 200 rewrite). Keep `VITE_API_URL` empty and `COOKIE_SAMESITE=lax`.
-   * Alternative (separate origins): set `VITE_API_URL=https://backend/api` at build time, `COOKIE_SAMESITE=none` on the backend, and keep HTTPS on both. Browsers that block third-party cookies may break sign-in in this mode.
-   * Deep links / refresh: `vercel.json` and `public/_redirects` send all routes to `index.html`.
-4. Never commit `.env`; only `.env.example` files hold placeholders.
+The application includes GSTIN format validation and the GST onboarding/integration structure.
 
-## Viva cheat-sheet
-* **Why 404 not 403 for other tenants' ids?** It does not confirm the record exists. Isolation is in the query: `{_id, companyId: req.user.companyId, …}`.
-* **Where is hierarchy decided?** `services/permissions.js`: `descendantIds` walks `managerId` links level by level inside one company; `canAssignTo`, `canManageTask`, `visibleTaskFilter` build on it.
-* **How is fake GST data prevented?** `register-company` accepts only a `lookupRef`; the server builds the company from the stored provider response, single-use and time-limited.
-* **Small-change ideas:** add a status (edit `STATUSES` in `models/Task.js`, `schemas.js`, `STATUS_LABEL` in `ui.jsx`); change team-lead scope (one condition in `canAssignTo`); add a task field (model, zod schema, `TaskForm`).
+**Live GST taxpayer data retrieval remains pending confirmation of an authorised API/GSP integration route and access credentials.**
+
+The application does not claim successful live GST verification through mock data, manual copy-paste, or CAPTCHA bypass. The live lookup requirement must be completed and validated using an authorised integration.
+
+## Testing
+
+Refer to [`TEST_REPORT.md`](./TEST_REPORT.md) for the current test coverage, observed results, and known limitations.
+
+## Security Notes
+
+- Database credentials and API secrets must remain in environment variables.
+- Do not commit `.env` files or production credentials.
+- Protected operations require backend authentication and authorisation.
+- Company data must remain scoped to the authenticated workspace.
+- Demo data is intended for testing, not production use.
+
+## Repository
+
+[GitHub – GST Hierarchical Task Management](https://github.com/Chitrangda12/gst-hierarchical-task-management)
