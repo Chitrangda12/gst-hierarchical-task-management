@@ -45,6 +45,7 @@ router.post('/employees/:id/reactivate', requireRole('admin'), validate(S.idPara
 router.post('/employees/:id/resend-invite', requireRole('admin'), validate(S.idParam, 'params'), emp.resendInvite);
 
 router.get('/tasks', validate(S.listTasks, 'query'), task.list);
+router.get('/tasks/export.csv', task.exportCsv);
 router.post('/tasks', validate(S.createTask), task.create); // role + scope checked in the controller
 router.get('/tasks/:id', validate(S.idParam, 'params'), task.get);
 router.patch('/tasks/:id', validate(S.idParam, 'params'), validate(S.updateTask), task.update);

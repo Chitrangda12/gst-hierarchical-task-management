@@ -43,6 +43,38 @@ exports.list = asyncHandler(async (req, res) => {
   res.json({ items: items.map(dto), total, page, pages: Math.max(1, Math.ceil(total / limit)) });
 });
 
+
+exports.exportCsv = asyncHandler(async (req, res) => {
+  const { view, status, priority, assigneeId, q } = req.query;
+  const and = [await P.visibleTaskFilter(req.user)];
+  if (view === 'assigned') and.push({ assigneeId: req.user._id });
+  if (view === 'created') and.push({ creatorId: req.user._id });
+  if (view === 'team') and.push({ assigneeId: { $in: await P.descendantIds(req.user.companyId, req.user._id) } });
+  if (view === 'overdue') and.push({ dueDate: { $lt: new Date() }, status: { $ne: 'completed' } });
+  if (status) and.push({ status });
+  if (priority) and.push({ priority });
+  if (assigneeId) and.push({ assigneeId });
+  if (q) and.push({ title: { $regex: escapeRegex(q), $options: 'i' } });
+
+  const tasks = await Task.find({ $and: and }).sort({ dueDate: 1, createdAt: -1 }).populate(POPULATE).lean();
+  const cell = (value) => {
+    const text = String(value ?? '').replace(/"/g, '""');
+    return /[",\r\n]/.test(text) ? `"${text}"` : text;
+  };
+  const rows = [
+    ['Task', 'Description', 'Creator', 'Assignee', 'Status', 'Priority', 'Due date', 'Created'],
+    ...tasks.map((t) => [
+      t.title, t.description, t.creatorId?.name, t.assigneeId?.name, t.status, t.priority,
+      t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : '',
+      t.createdAt ? new Date(t.createdAt).toISOString().slice(0, 10) : '',
+    ]),
+  ];
+  const csv = '\\uFEFF' + rows.map((row) => row.map(cell).join(',')).join('\\r\\n');
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', 'attachment; filename="tasks-export.csv"');
+  res.send(csv);
+});
+
 exports.create = asyncHandler(async (req, res) => {
   if (!P.ASSIGNER_ROLES.includes(req.user.role)) throw new AppError(403, 'FORBIDDEN', 'Your role cannot create or assign tasks.');
   const { title, description, assigneeId, priority, dueDate } = req.body;
